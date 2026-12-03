@@ -1,3 +1,4 @@
+import { DEFAULT_CROSSWIND_MULTIPLIERS } from "./calculator";
 import {
   emptyThemeSlots,
   parseButtonTextStyle,
@@ -7,7 +8,12 @@ import {
   userThemePresetsKey,
   ORIGINAL_THEME,
 } from "./theme";
-import type { ButtonTextStyle, ThemeChoice, UserThemeSlot } from "./types";
+import type {
+  ButtonTextStyle,
+  CrosswindMultipliers,
+  ThemeChoice,
+  UserThemeSlot,
+} from "./types";
 
 export const DEFAULT_ARCHETYPE_NAMES = [
   "Profile 1",
@@ -191,4 +197,60 @@ export function saveUserThemeSlot(
   slots[slotIndex] = { name: cleanName, theme: valid };
   setStorageItem(userThemePresetsKey(profile), JSON.stringify(slots));
   return slots;
+}
+
+const CROSSWIND_MULTIPLIERS_KEY = "cw_crosswind_multipliers";
+
+export function sanitizeCrosswindMultiplier(val: unknown, fallback = 1): number {
+  const num = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.min(3, Math.max(0, num));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function loadCrosswindMultipliers(): CrosswindMultipliers {
+  try {
+    const raw = getStorageItem(CROSSWIND_MULTIPLIERS_KEY);
+    if (!raw) return { ...DEFAULT_CROSSWIND_MULTIPLIERS };
+    const parsed = JSON.parse(raw) as Partial<Record<keyof CrosswindMultipliers, unknown>>;
+    return {
+      under100: sanitizeCrosswindMultiplier(parsed.under100, DEFAULT_CROSSWIND_MULTIPLIERS.under100),
+      range100to175: sanitizeCrosswindMultiplier(
+        parsed.range100to175,
+        DEFAULT_CROSSWIND_MULTIPLIERS.range100to175
+      ),
+      range175to225: sanitizeCrosswindMultiplier(
+        parsed.range175to225,
+        DEFAULT_CROSSWIND_MULTIPLIERS.range175to225
+      ),
+      over225: sanitizeCrosswindMultiplier(parsed.over225, DEFAULT_CROSSWIND_MULTIPLIERS.over225),
+      diagonal45: sanitizeCrosswindMultiplier(
+        parsed.diagonal45,
+        DEFAULT_CROSSWIND_MULTIPLIERS.diagonal45
+      ),
+    };
+  } catch {
+    return { ...DEFAULT_CROSSWIND_MULTIPLIERS };
+  }
+}
+
+export function saveCrosswindMultipliers(multipliers: CrosswindMultipliers): void {
+  const sanitized: CrosswindMultipliers = {
+    under100: sanitizeCrosswindMultiplier(multipliers.under100),
+    range100to175: sanitizeCrosswindMultiplier(multipliers.range100to175),
+    range175to225: sanitizeCrosswindMultiplier(multipliers.range175to225),
+    over225: sanitizeCrosswindMultiplier(multipliers.over225),
+    diagonal45: sanitizeCrosswindMultiplier(multipliers.diagonal45),
+  };
+  setStorageItem(CROSSWIND_MULTIPLIERS_KEY, JSON.stringify(sanitized));
+}
+
+export function areCrosswindMultipliersDefault(multipliers: CrosswindMultipliers): boolean {
+  return (
+    Math.abs(multipliers.under100 - 1) < 0.001 &&
+    Math.abs(multipliers.range100to175 - 1) < 0.001 &&
+    Math.abs(multipliers.range175to225 - 1) < 0.001 &&
+    Math.abs(multipliers.over225 - 1) < 0.001 &&
+    Math.abs(multipliers.diagonal45 - 1) < 0.001
+  );
 }

@@ -28,6 +28,14 @@ export interface Club {
   defaultYardage: number;
 }
 
+export interface CrosswindMultipliers {
+  under100: number;
+  range100to175: number;
+  range175to225: number;
+  over225: number;
+  diagonal45: number;
+}
+
 export interface ShotInputs {
   targetDistance: number;
   windSpeedMph: number;
@@ -48,6 +56,7 @@ export interface ShotInputs {
   shapeStrength?: number | "quarter" | "half" | "full";
   handedness?: Handedness;
   equipmentBias?: EquipmentBias;
+  crosswindMultipliers?: CrosswindMultipliers;
 }
 
 export interface ShotResult {

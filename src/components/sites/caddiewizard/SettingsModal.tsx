@@ -3,12 +3,17 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   ChevronRight,
   Contrast,
+  Minus,
   Palette,
+  Plus,
   RotateCcw,
+  Wind,
   X,
 } from "lucide-react";
+import { DEFAULT_CROSSWIND_MULTIPLIERS } from "@/lib/caddiewizard/calculator";
 import {
   contrastRatio,
   hexToHsv,
@@ -21,11 +26,14 @@ import {
   USER_THEME_SLOT_COUNT,
 } from "@/lib/caddiewizard/theme";
 import {
+  areCrosswindMultipliersDefault,
   loadUserThemeSlots,
+  sanitizeCrosswindMultiplier,
   saveUserThemeSlot,
 } from "@/lib/caddiewizard/storage";
 import type {
   ButtonTextStyle,
+  CrosswindMultipliers,
   ThemeChoice,
   UserThemeSlot,
 } from "@/lib/caddiewizard/types";
@@ -34,6 +42,9 @@ import { useColors, useTheme } from "./ThemeContext";
 interface SettingsModalProps {
   visible: boolean;
   onClose: () => void;
+  crosswindMultipliers: CrosswindMultipliers;
+  onChangeCrosswindMultipliers: (next: CrosswindMultipliers) => void;
+  onResetCrosswindMultipliers: () => void;
 }
 
 const COLOR_SLOTS: { key: keyof ThemeChoice; label: string }[] = [
@@ -42,26 +53,44 @@ const COLOR_SLOTS: { key: keyof ThemeChoice; label: string }[] = [
   { key: "accent", label: "Accent" },
 ];
 
-export function SettingsModal({ visible, onClose }: SettingsModalProps) {
-  const [customizeOpen, setCustomizeOpen] = useState(false);
+export function SettingsModal({
+  visible,
+  onClose,
+  crosswindMultipliers,
+  onChangeCrosswindMultipliers,
+  onResetCrosswindMultipliers,
+}: SettingsModalProps) {
+  const [panel, setPanel] = useState<"menu" | "theme" | "crosswind">("menu");
 
   if (!visible) return null;
 
   const handleCloseAll = () => {
-    setCustomizeOpen(false);
+    setPanel("menu");
     onClose();
   };
 
-  if (customizeOpen) {
+  if (panel === "theme") {
     return (
       <CustomizeThemeModal
-        onClose={() => {
-          setCustomizeOpen(false);
-          onClose();
-        }}
+        onBack={() => setPanel("menu")}
+        onClose={handleCloseAll}
       />
     );
   }
+
+  if (panel === "crosswind") {
+    return (
+      <CrosswindMultipliersModal
+        multipliers={crosswindMultipliers}
+        onChange={onChangeCrosswindMultipliers}
+        onReset={onResetCrosswindMultipliers}
+        onBack={() => setPanel("menu")}
+        onClose={handleCloseAll}
+      />
+    );
+  }
+
+  const isDefaultMultipliers = areCrosswindMultipliersDefault(crosswindMultipliers);
 
   return (
     <div
@@ -96,19 +125,335 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
 
         <div className="p-[14px] flex flex-col gap-[10px]">
           <div className="text-[10px] font-bold tracking-[1.6px] text-[var(--cw-muted-fg)]">
+            WIND CALCULATION
+          </div>
+          <button
+            type="button"
+            onClick={() => setPanel("crosswind")}
+            aria-label="Crosswind Multipliers"
+            className="flex items-center justify-start gap-2.5 min-h-[54px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] hover:bg-[var(--cw-muted)] transition-colors px-3 py-2 cursor-pointer text-left"
+          >
+            <Wind className="w-[18px] h-[18px] text-[var(--cw-primary)] shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="text-[14px] font-semibold text-[var(--cw-fg)]">
+                Crosswind Multipliers
+              </div>
+              <div className="text-[11px] font-medium text-[var(--cw-muted-fg)]">
+                {isDefaultMultipliers
+                  ? "Default (1.00×) · Yardage ranges & 45° diagonal"
+                  : "Custom values active · Yardage ranges & 45° diagonal"}
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[var(--cw-muted-fg)] shrink-0" />
+          </button>
+
+          <div className="text-[10px] font-bold tracking-[1.6px] text-[var(--cw-muted-fg)] mt-1">
             APPEARANCE
           </div>
           <button
             type="button"
-            onClick={() => setCustomizeOpen(true)}
+            onClick={() => setPanel("theme")}
             aria-label="Customize Theme"
-            className="flex items-center justify-start gap-2 h-[46px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] px-3 cursor-pointer text-left"
+            className="flex items-center justify-start gap-2.5 h-[46px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] hover:bg-[var(--cw-muted)] transition-colors px-3 cursor-pointer text-left"
           >
             <Palette className="w-[18px] h-[18px] text-[var(--cw-primary)] shrink-0" />
             <span className="text-[14px] font-semibold text-[var(--cw-fg)] flex-1">
               Customize Theme
             </span>
             <ChevronRight className="w-4 h-4 text-[var(--cw-muted-fg)] shrink-0" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const MULTIPLIER_FIELDS: {
+  key: keyof CrosswindMultipliers;
+  section: "range" | "angle";
+  label: string;
+  description: string;
+}[] = [
+  {
+    key: "under100",
+    section: "range",
+    label: "< 100 yrds",
+    description: "Short shots & wedges under 100 yards",
+  },
+  {
+    key: "range100to175",
+    section: "range",
+    label: "100 – 175 yrds",
+    description: "Wedges to mid-irons (100 to 175 yards)",
+  },
+  {
+    key: "range175to225",
+    section: "range",
+    label: "175 – 225 yrds",
+    description: "Long irons, hybrids & fairway woods",
+  },
+  {
+    key: "over225",
+    section: "range",
+    label: "> 225 yrds",
+    description: "Driver & woods over 225 yards",
+  },
+  {
+    key: "diagonal45",
+    section: "angle",
+    label: "Diagonal 45° Angle Wind",
+    description: "Applies at 45°, 135°, 225°, and 315° wind angles",
+  },
+];
+
+function MultiplierRow({
+  label,
+  description,
+  value,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const formattedValue = value.toFixed(2);
+  const displayValue = draft !== null ? draft : formattedValue;
+  const pctDelta = Math.round((value - 1) * 100);
+  const isDefault = Math.abs(value - 1) < 0.001;
+
+  const commitStep = (delta: number) => {
+    setDraft(null);
+    onChange(sanitizeCrosswindMultiplier(value + delta));
+  };
+
+  return (
+    <div className="border border-[var(--cw-border)] bg-[var(--cw-card)] rounded-[12px] p-3 flex flex-col gap-2">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[14px] font-bold text-[var(--cw-fg)]">
+            {label}
+          </div>
+          <div className="text-[11px] text-[var(--cw-muted-fg)]">
+            {description}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`text-[11px] font-bold px-2 py-0.5 rounded-[6px] tabular-nums ${
+              isDefault
+                ? "bg-[var(--cw-muted)] text-[var(--cw-muted-fg)]"
+                : "bg-[var(--cw-control-tint)] text-[var(--cw-control-fg)]"
+            }`}
+          >
+            {isDefault
+              ? "Default"
+              : `${pctDelta > 0 ? "+" : ""}${pctDelta}%`}
+          </span>
+          {!isDefault && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(null);
+                onChange(1);
+              }}
+              className="text-[11px] underline text-[var(--cw-muted-fg)] hover:text-[var(--cw-fg)] cursor-pointer"
+            >
+              reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 tabular-nums">
+        <button
+          type="button"
+          onClick={() => commitStep(-0.05)}
+          aria-label={`Decrease ${label} multiplier`}
+          className="w-[38px] h-[38px] rounded-[8px] border border-[var(--cw-border)] bg-[var(--cw-muted)] hover:border-[var(--cw-primary)]/60 flex items-center justify-center text-[var(--cw-fg)] cursor-pointer shrink-0"
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+
+        <div className="flex-1 h-[38px] rounded-[8px] border border-[var(--cw-border)] bg-[var(--cw-bg)] focus-within:border-[var(--cw-primary)] flex items-center justify-center gap-1 px-2">
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label={`${label} multiplier`}
+            value={displayValue}
+            maxLength={5}
+            onChange={(e) => {
+              const clean = e.target.value
+                .replace(",", ".")
+                .replace(/[^0-9.]/g, "");
+              const parts = clean.split(".");
+              const normalized =
+                parts.length > 1
+                  ? `${parts[0]}.${parts.slice(1).join("").slice(0, 2)}`
+                  : clean;
+              setDraft(normalized);
+              const parsed = parseFloat(normalized);
+              if (
+                normalized !== "" &&
+                !normalized.endsWith(".") &&
+                Number.isFinite(parsed)
+              ) {
+                onChange(sanitizeCrosswindMultiplier(parsed));
+              }
+            }}
+            onBlur={() => {
+              if (draft !== null) {
+                const parsed = parseFloat(draft);
+                if (Number.isFinite(parsed)) {
+                  onChange(sanitizeCrosswindMultiplier(parsed));
+                }
+                setDraft(null);
+              }
+            }}
+            onFocus={(e) => e.target.select()}
+            className="w-[62px] text-center text-[16px] font-bold bg-transparent text-[var(--cw-fg)] outline-none"
+          />
+          <span className="text-[12px] font-semibold text-[var(--cw-muted-fg)]">
+            ×
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => commitStep(0.05)}
+          aria-label={`Increase ${label} multiplier`}
+          className="w-[38px] h-[38px] rounded-[8px] border border-[var(--cw-border)] bg-[var(--cw-muted)] hover:border-[var(--cw-primary)]/60 flex items-center justify-center text-[var(--cw-fg)] cursor-pointer shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+
+      <input
+        type="range"
+        min={0.25}
+        max={2.0}
+        step={0.05}
+        value={Math.min(2.0, Math.max(0.25, value))}
+        onChange={(e) => {
+          setDraft(null);
+          onChange(sanitizeCrosswindMultiplier(Number(e.target.value)));
+        }}
+        aria-label={`${label} multiplier slider`}
+        className="w-full accent-[var(--cw-primary)] cursor-pointer h-5"
+      />
+    </div>
+  );
+}
+
+function CrosswindMultipliersModal({
+  multipliers,
+  onChange,
+  onReset,
+  onBack,
+  onClose,
+}: {
+  multipliers: CrosswindMultipliers;
+  onChange: (next: CrosswindMultipliers) => void;
+  onReset: () => void;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const rangeFields = MULTIPLIER_FIELDS.filter((f) => f.section === "range");
+  const angleFields = MULTIPLIER_FIELDS.filter((f) => f.section === "angle");
+  const isDefault = areCrosswindMultipliersDefault(multipliers);
+
+  const updateField = (key: keyof CrosswindMultipliers, val: number) => {
+    onChange({
+      ...DEFAULT_CROSSWIND_MULTIPLIERS,
+      ...multipliers,
+      [key]: val,
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Crosswind Multipliers"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[460px] max-h-[92%] rounded-[14px] border border-[var(--cw-border)] bg-[var(--cw-bg)] overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center p-[14px] border-b border-[var(--cw-border)] gap-[10px]">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to settings"
+            className="w-[34px] h-[34px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] flex items-center justify-center text-[var(--cw-fg)] cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-[18px] h-[18px]" />
+          </button>
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] font-bold tracking-[1.6px] text-[var(--cw-primary)]">
+              WIND CALCULATION
+            </div>
+            <h2 className="text-[18px] font-bold text-[var(--cw-fg)] truncate">
+              Crosswind Multipliers
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close crosswind multipliers"
+            className="w-[34px] h-[34px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] flex items-center justify-center text-[var(--cw-fg)] cursor-pointer shrink-0"
+          >
+            <X className="w-[18px] h-[18px]" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-[14px] flex flex-col gap-[10px]">
+          <p className="text-[12px] leading-[18px] text-[var(--cw-muted-fg)]">
+            Customize crosswind lateral multipliers by target yardage range and
+            for 45° diagonal winds.{" "}
+            <strong className="text-[var(--cw-fg)]">1.00×</strong> keeps the
+            built-in default wind model. Saved on this device.
+          </p>
+
+          <div className="text-[10px] font-bold tracking-[1.6px] text-[var(--cw-muted-fg)] mt-1">
+            BY YARDAGE RANGE
+          </div>
+
+          {rangeFields.map((field) => (
+            <MultiplierRow
+              key={field.key}
+              label={field.label}
+              description={field.description}
+              value={multipliers[field.key]}
+              onChange={(val) => updateField(field.key, val)}
+            />
+          ))}
+
+          <div className="text-[10px] font-bold tracking-[1.6px] text-[var(--cw-muted-fg)] mt-1">
+            DIAGONAL WIND ANGLE
+          </div>
+
+          {angleFields.map((field) => (
+            <MultiplierRow
+              key={field.key}
+              label={field.label}
+              description={field.description}
+              value={multipliers[field.key]}
+              onChange={(val) => updateField(field.key, val)}
+            />
+          ))}
+
+          <button
+            type="button"
+            disabled={isDefault}
+            onClick={onReset}
+            className="flex items-center justify-center gap-2 h-[46px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] hover:bg-[var(--cw-muted)] px-3 text-[14px] font-semibold text-[var(--cw-fg)] cursor-pointer disabled:opacity-50 disabled:cursor-default mt-1"
+          >
+            <RotateCcw className="w-4 h-4 text-[var(--cw-primary)]" />
+            <span>Restore Default Multipliers</span>
           </button>
         </div>
       </div>
@@ -423,7 +768,13 @@ function ColorSlotEditor({
   );
 }
 
-function CustomizeThemeModal({ onClose }: { onClose: () => void }) {
+function CustomizeThemeModal({
+  onBack,
+  onClose,
+}: {
+  onBack: () => void;
+  onClose: () => void;
+}) {
   const colors = useColors();
   const {
     choice,
@@ -441,6 +792,11 @@ function CustomizeThemeModal({ onClose }: { onClose: () => void }) {
   const handleClose = () => {
     flushTheme();
     onClose();
+  };
+
+  const handleBack = () => {
+    flushTheme();
+    onBack();
   };
 
   const handleColorCommit = (slot: keyof ThemeChoice, hex: string) => {
@@ -480,6 +836,14 @@ function CustomizeThemeModal({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center p-[14px] border-b border-[var(--cw-border)] gap-[10px]">
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label="Back to settings"
+            className="w-[34px] h-[34px] rounded-[10px] border border-[var(--cw-border)] bg-[var(--cw-card)] flex items-center justify-center text-[var(--cw-fg)] cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-[18px] h-[18px]" />
+          </button>
           <div className="flex-1">
             <div className="text-[10px] font-bold tracking-[1.6px] text-[var(--cw-primary)]">
               APPEARANCE

@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   CLUBS,
+  DEFAULT_CROSSWIND_MULTIPLIERS,
   GREEN_READER_PRESETS,
   ROUGH_CARRY_FACTOR,
   calculateShot,
@@ -46,14 +47,17 @@ import {
   getArchetypeNames,
   getBagData,
   getStorageItem,
+  loadCrosswindMultipliers,
   saveActiveArchetype,
   saveArchetypeActiveBag,
   saveArchetypeNames,
   saveBagData,
+  saveCrosswindMultipliers,
   setStorageItem,
 } from "@/lib/caddiewizard/storage";
 import type {
   Club,
+  CrosswindMultipliers,
   ElevStyle,
   EquipmentBias,
   Handedness,
@@ -189,6 +193,8 @@ export function CalculatorScreen() {
   const [shapeStrength, setShapeStrength] = useState(25);
   const [handedness, setHandedness] = useState<Handedness>("right");
   const [equipmentBias, setEquipmentBias] = useState<EquipmentBias>("fade");
+  const [crosswindMultipliers, setCrosswindMultipliers] =
+    useState<CrosswindMultipliers>(DEFAULT_CROSSWIND_MULTIPLIERS);
 
   // Manual club override tied to the exact conditions key when tapped
   const [manualClubOverride, setManualClubOverride] = useState<{
@@ -246,6 +252,7 @@ export function CalculatorScreen() {
       setBagId(activeBag);
       setCustomYardages(bagData.yardages);
       setBagSelection(bagData.selection);
+      setCrosswindMultipliers(loadCrosswindMultipliers());
       hydratedRef.current = true;
     });
     return () => cancelAnimationFrame(id);
@@ -304,6 +311,7 @@ export function CalculatorScreen() {
         shapeStrength,
         handedness,
         equipmentBias,
+        crosswindMultipliers,
         customYardages,
         bagSelection,
       ]),
@@ -326,6 +334,7 @@ export function CalculatorScreen() {
       shapeStrength,
       handedness,
       equipmentBias,
+      crosswindMultipliers,
       customYardages,
       bagSelection,
     ]
@@ -378,6 +387,7 @@ export function CalculatorScreen() {
       shapeStrength,
       handedness,
       equipmentBias,
+      crosswindMultipliers,
     });
 
     return findClubForDist(firstPass.adjustedYardage).id;
@@ -402,6 +412,7 @@ export function CalculatorScreen() {
     shapeStrength,
     handedness,
     equipmentBias,
+    crosswindMultipliers,
   ]);
 
   const selectedClubId =
@@ -441,6 +452,7 @@ export function CalculatorScreen() {
       shapeStrength,
       handedness,
       equipmentBias,
+      crosswindMultipliers,
     };
 
     return { inputs, result: calculateShot(inputs) };
@@ -464,6 +476,7 @@ export function CalculatorScreen() {
     shapeStrength,
     handedness,
     equipmentBias,
+    crosswindMultipliers,
   ]);
 
   // Smoothly center the active club chip in its vertical column
@@ -719,7 +732,7 @@ export function CalculatorScreen() {
           >
             <Settings className="w-[18px] h-[18px]" />
             <span className="hidden lg:inline text-[13px] font-semibold text-[var(--cw-fg)]">
-              Theme
+              Settings
             </span>
           </button>
 
@@ -2182,6 +2195,16 @@ export function CalculatorScreen() {
       <SettingsModal
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        crosswindMultipliers={crosswindMultipliers}
+        onChangeCrosswindMultipliers={(next) => {
+          setCrosswindMultipliers(next);
+          saveCrosswindMultipliers(next);
+        }}
+        onResetCrosswindMultipliers={() => {
+          const reset = { ...DEFAULT_CROSSWIND_MULTIPLIERS };
+          setCrosswindMultipliers(reset);
+          saveCrosswindMultipliers(reset);
+        }}
       />
 
       <ShareShotModal shot={shareShot} onClose={() => setShareShot(null)} />

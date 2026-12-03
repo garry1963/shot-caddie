@@ -1,6 +1,7 @@
 import type {
   Club,
   ClubCategory,
+  CrosswindMultipliers,
   ElevStyle,
   GreenReaderPreset,
   Handedness,
@@ -13,6 +14,43 @@ import type {
   WindChoice,
 } from "./types";
 import { findClosestTestShot, getAveragedLateral, type WindModeKey } from "./wind-tables";
+
+export const DEFAULT_CROSSWIND_MULTIPLIERS: CrosswindMultipliers = {
+  under100: 1,
+  range100to175: 1,
+  range175to225: 1,
+  over225: 1,
+  diagonal45: 1,
+};
+
+export function getYardageRangeMultiplier(
+  targetDistance: number,
+  multipliers?: CrosswindMultipliers
+): number {
+  const m = multipliers ?? DEFAULT_CROSSWIND_MULTIPLIERS;
+  if (targetDistance < 100) return m.under100;
+  if (targetDistance <= 175) return m.range100to175;
+  if (targetDistance <= 225) return m.range175to225;
+  return m.over225;
+}
+
+export function getDiagonal45Weight(windDirectionDeg: number): number {
+  const deg = ((windDirectionDeg % 360) + 360) % 360;
+  const sin2 = Math.sin((2 * deg * Math.PI) / 180);
+  return sin2 * sin2;
+}
+
+export function getCrosswindMultiplier(
+  targetDistance: number,
+  windDirectionDeg: number,
+  multipliers?: CrosswindMultipliers
+): number {
+  const m = multipliers ?? DEFAULT_CROSSWIND_MULTIPLIERS;
+  const rangeMult = getYardageRangeMultiplier(targetDistance, m);
+  const diagWeight = getDiagonal45Weight(windDirectionDeg);
+  const diagFactor = 1 + (m.diagonal45 - 1) * diagWeight;
+  return rangeMult * diagFactor;
+}
 
 export const ROUGH_CARRY_FACTOR = 0.91;
 
@@ -404,6 +442,13 @@ export function calculateShot(
     speed,
     inputs.windMode ?? "lowmed"
   );
+  if (inputs.crosswindMultipliers && windLateral !== 0) {
+    windLateral *= getCrosswindMultiplier(
+      inputs.targetDistance,
+      inputs.windDirectionDeg,
+      inputs.crosswindMultipliers
+    );
+  }
   if (!isSpecialWedge && windLateral !== 0) {
     const signedCross = speed * Math.sin((inputs.windDirectionDeg * Math.PI) / 180);
     windLateral *= getShapeWindMultiplier(inputs, signedCross) / 1.1;
